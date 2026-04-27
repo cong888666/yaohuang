@@ -3,7 +3,7 @@ import Editor from 'react-simple-code-editor';
 import Prism from 'prismjs';
 import 'prismjs/components/prism-python';
 import 'prismjs/themes/prism-tomorrow.css';
-import { Play, RotateCcw, CheckCircle2, AlertCircle, Loader2 } from 'lucide-react';
+import { Play, RotateCcw, CheckCircle2, AlertCircle, Loader2, RefreshCw } from 'lucide-react';
 import { usePyodide } from '../hooks/usePyodide';
 
 interface CodeEditorProps {
@@ -16,7 +16,7 @@ export function CodeEditor({ initialCode, onCodeChange }: CodeEditorProps) {
   const [output, setOutput] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [isRunning, setIsRunning] = useState(false);
-  const { isLoading, isReady, runCode, error: pyodideError } = usePyodide();
+  const { isLoading, isReady, runCode, error: pyodideError, loadingProgress, retryLoading } = usePyodide();
 
   useEffect(() => {
     setCode(initialCode);
@@ -59,7 +59,7 @@ export function CodeEditor({ initialCode, onCodeChange }: CodeEditorProps) {
           {isLoading && (
             <div className="flex items-center gap-1 text-cyan-400 text-xs">
               <Loader2 className="w-3 h-3 animate-spin" />
-              <span>Loading Python...</span>
+              <span>{loadingProgress}</span>
             </div>
           )}
           {isReady && !isLoading && (
@@ -70,6 +70,15 @@ export function CodeEditor({ initialCode, onCodeChange }: CodeEditorProps) {
           )}
         </div>
         <div className="flex gap-2">
+          {pyodideError && !isReady && (
+            <button
+              onClick={retryLoading}
+              className="flex items-center gap-1 px-3 py-1.5 text-sm bg-amber-600 hover:bg-amber-500 text-white rounded-md transition-colors"
+            >
+              <RefreshCw className="w-4 h-4" />
+              <span className="hidden sm:inline">重试加载</span>
+            </button>
+          )}
           <button
             onClick={handleReset}
             className="flex items-center gap-1 px-3 py-1.5 text-sm bg-slate-700 hover:bg-slate-600 text-slate-300 rounded-md transition-colors"
@@ -122,10 +131,25 @@ export function CodeEditor({ initialCode, onCodeChange }: CodeEditorProps) {
             <span className="text-slate-400 text-sm">Output</span>
           </div>
           <div className="flex-1 overflow-auto p-4 font-mono text-sm">
+            {isLoading && (
+              <div className="text-center py-8">
+                <Loader2 className="w-8 h-8 animate-spin mx-auto mb-4 text-cyan-400" />
+                <p className="text-cyan-400">{loadingProgress}</p>
+                <p className="text-slate-500 text-xs mt-2">
+                  首次加载需要10-30秒，请耐心等待...
+                </p>
+              </div>
+            )}
             {pyodideError && !isReady && (
-              <div className="flex items-start gap-2 text-red-400">
-                <AlertCircle className="w-4 h-4 mt-0.5 flex-shrink-0" />
-                <span>{pyodideError}</span>
+              <div className="flex flex-col gap-4">
+                <div className="flex items-start gap-2 text-red-400">
+                  <AlertCircle className="w-4 h-4 mt-0.5 flex-shrink-0" />
+                  <span className="whitespace-pre-line">{pyodideError}</span>
+                </div>
+                <div className="text-slate-400 text-xs">
+                  💡 提示：如果网络不稳定，建议使用稳定的网络环境或稍后重试。
+                  也可以尝试使用科学上网。
+                </div>
               </div>
             )}
             {error && (
@@ -138,7 +162,7 @@ export function CodeEditor({ initialCode, onCodeChange }: CodeEditorProps) {
                 {output}
               </div>
             )}
-            {!output && !error && isReady && !isRunning && (
+            {!output && !error && isReady && !isRunning && !isLoading && (
               <div className="text-slate-500 italic">
                 Click "Run" to execute your code...
               </div>

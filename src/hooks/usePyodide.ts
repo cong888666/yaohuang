@@ -6,47 +6,81 @@ interface UsePyodideReturn {
   isReady: boolean;
   runCode: (code: string) => Promise<{ output: string; error: string | null }>;
   error: string | null;
+  loadingProgress: string;
+  retryLoading: () => void;
 }
+
+const CDN_URLS = [
+  'https://cdn.jsdelivr.net/pyodide/v0.29.3/full/',
+  'https://cdnjs.cloudflare.com/ajax/libs/pyodide/0.29.3/',
+  'https://unpkg.com/pyodide@0.29.3/full/',
+];
 
 export function usePyodide(): UsePyodideReturn {
   const [isLoading, setIsLoading] = useState(true);
   const [isReady, setIsReady] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [loadingProgress, setLoadingProgress] = useState('正在初始化Python...');
   const pyodideRef = useRef<PyodideInterface | null>(null);
+  const cdnIndexRef = useRef(0);
 
-  useEffect(() => {
-    async function initializePyodide() {
+  const loadPyodideWithFallback = useCallback(async () => {
+    let lastError: Error | null = null;
+    
+    for (let i = cdnIndexRef.current; i < CDN_URLS.length; i++) {
+      const indexURL = CDN_URLS[i];
       try {
-        setIsLoading(true);
-        setError(null);
-
+        console.log(`尝试从CDN加载: ${indexURL}`);
+        setLoadingProgress(`正在从CDN${i + 1}加载Python环境...`);
+        
         const pyodide = await loadPyodide({
-          indexURL: 'https://cdn.jsdelivr.net/pyodide/v0.29.3/full/',
+          indexURL,
+          stdout: (text) => console.log('Pyodide stdout:', text),
+          stderr: (text) => console.error('Pyodide stderr:', text),
         });
 
-        await pyodide.loadPackage(['micropip']);
-        const micropip = pyodide.pyimport('micropip');
+        setLoadingProgress('正在加载数据分析库...');
         
-        try {
-          await micropip.install('pandas');
-          await micropip.install('numpy');
-        } catch (e) {
-          console.log('Packages may already be installed');
-        }
+        // 使用Pyodide内置的包加载，比micropip快得多
+        await pyodide.loadPackage(['numpy', 'pandas']);
 
         pyodideRef.current = pyodide;
         setIsReady(true);
+        cdnIndexRef.current = i; // 记住成功的CDN
+        return true;
       } catch (err) {
-        const errorMessage = err instanceof Error ? err.message : 'Failed to load Pyodide';
-        setError(errorMessage);
-        console.error('Pyodide initialization error:', err);
-      } finally {
-        setIsLoading(false);
+        console.error(`CDN${i + 1}加载失败:`, err);
+        lastError = err instanceof Error ? err : new Error(String(err));
+        continue;
       }
     }
 
-    initializePyodide();
+    throw lastError || new Error('所有CDN都无法加载');
   }, []);
+
+  const initializePyodide = useCallback(async () => {
+    try {
+      setIsLoading(true);
+      setError(null);
+      await loadPyodideWithFallback();
+      setLoadingProgress('加载完成！');
+    } catch (err) {
+      const errorMessage = err instanceof Error ? err.message : 'Failed to load Pyodide';
+      setError(`加载失败: ${errorMessage}\n\n请检查网络连接，或点击重试按钮。`);
+      console.error('Pyodide initialization error:', err);
+    } finally {
+      setIsLoading(false);
+    }
+  }, [loadPyodideWithFallback]);
+
+  const retryLoading = useCallback(() => {
+    cdnIndexRef.current = 0;
+    initializePyodide();
+  }, [initializePyodide]);
+
+  useEffect(() => {
+    initializePyodide();
+  }, [initializePyodide]);
 
   const runCode = useCallback(async (code: string): Promise<{ output: string; error: string | null }> => {
     if (!pyodideRef.current) {
@@ -87,5 +121,5 @@ sys.stderr = StringIO()
     }
   }, []);
 
-  return { isLoading, isReady, runCode, error };
+  return { isLoading, isReady, runCode, error, loadingProgress, retryLoading };
 }
